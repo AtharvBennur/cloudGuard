@@ -7,6 +7,21 @@ from .aws.base import normalize_region
 from .aws.registry import SCANNER_REGISTRY
 
 SEVERITY_DEDUCTIONS = {"CRITICAL": 15, "HIGH": 10, "MEDIUM": 5, "LOW": 2}
+SKIPPABLE_SCAN_ERROR_CODES = {
+    "AccessDenied",
+    "AccessDeniedException",
+    "AuthFailure",
+    "Forbidden",
+    "OptInRequired",
+    "RequestLimitExceeded",
+    "SubscriptionRequiredException",
+    "Throttling",
+    "ThrottlingException",
+    "TooManyRequestsException",
+    "UnauthorizedException",
+    "UnauthorizedOperation",
+    "UnsupportedOperation",
+}
 
 
 def classify_aws_error(error):
@@ -80,12 +95,30 @@ def finding(scan, connection, rule_id, title, description, severity, service, re
     )
 
 def run_scan(scan, connection, external_id, update):
-    session = verify_connection(connection.role_arn, connection.account_id, external_id, connection.region)
+    import logging
+    logger = logging.getLogger(__name__)
+    
+    # Get region - this is the critical fix: ensure it's normalized
+    raw_region = getattr(connection, "region", None)
+    region = normalize_region(raw_region, "us-east-1")
+    
+    logger.info("RUN_SCAN_ENTRY scan_id=%s raw_region=%r normalized=%s", 
+                getattr(scan, 'id', None), raw_region, region)
+    
+    # REUSE SESSION: Don't call verify_connection inside the loop
+    # The caller should pass an already-authenticated session
+    # For backward compatibility, if session not provided, create one
+    session = getattr(connection, 'session', None)
+    if session is None:
+        logger.info("RUN_SCAN creating new session for region=%s", region)
+        session = verify_connection(connection.role_arn, connection.account_id, external_id, region)
+    else:
+        logger.info("RUN_SCAN reusing provided session")
+    
     results = []
     scanners = list(SCANNER_REGISTRY.values())
     total = len(scanners) or 1
-    logger = logging.getLogger(__name__)
-    region = normalize_region(getattr(connection, "region", None), "us-east-1")
+    
     for index, scanner_cls in enumerate(scanners, start=1):
         try:
             scanner = scanner_cls()
@@ -108,13 +141,19 @@ def run_scan(scan, connection, external_id, update):
                 results.extend(findings)
         except ClientError as error:
             code = error.response.get("Error", {}).get("Code")
-            if code in {"AccessDenied", "AccessDeniedException", "UnauthorizedOperation", "UnauthorizedException", "Forbidden"}:
-                continue
-            if code in {"Throttling", "ThrottlingException", "RequestLimitExceeded", "TooManyRequestsException"}:
+            if code in SKIPPABLE_SCAN_ERROR_CODES:
+                logger.warning(
+                    "SCAN_SKIPPED scan_id=%s service=%s region=%s aws_code=%s",
+                    getattr(scan, "id", None),
+                    getattr(scanner, "service_name", scanner_cls.__name__),
+                    region,
+                    code,
+                )
                 continue
             raise
         except Exception:
             raise
+    
     update(100, "Scan completed")
     return results
 

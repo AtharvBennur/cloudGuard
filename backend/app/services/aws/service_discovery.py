@@ -1,15 +1,27 @@
 from botocore.exceptions import ClientError
-from .base import DiscoveredResource
+from .base import DiscoveredResource, normalize_region
 from .registry import DISCOVERABLE_SERVICES
 
 
 def discover_regions(session, fallback_region: str) -> list[str]:
-    regions = session.client("ec2", region_name=fallback_region).describe_regions(
+    import logging
+    logger = logging.getLogger(__name__)
+    
+    # Normalize fallback
+    fallback = normalize_region(fallback_region, "us-east-1")
+    logger.info("DISCOVER_REGIONS start session=%s fallback=%s", type(session), fallback)
+    
+    ec2 = session.client("ec2", region_name=fallback)
+    regions_result = ec2.describe_regions(
         Filters=[{"Name": "opt-in-status", "Values": ["opt-in-not-required", "opted-in"]}],
         AllRegions=False,
     ).get("Regions", [])
-    discovered = sorted({item["RegionName"] for item in regions if item.get("RegionName")})
-    return discovered or [fallback_region]
+    
+    discovered = sorted({item["RegionName"] for item in regions_result if item.get("RegionName")})
+    logger.info("DISCOVER_REGIONS raw result: %s", regions_result)
+    logger.info("DISCOVER_REGIONS discovered: %s", discovered)
+    
+    return discovered or [fallback]
 
 
 def discover_resources(session, regions: list[str]) -> list[DiscoveredResource]:

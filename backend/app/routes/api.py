@@ -2,7 +2,6 @@ from datetime import datetime, timezone
 import re
 import secrets
 import threading
-import copy
 import boto3
 from types import SimpleNamespace
 from botocore.exceptions import ClientError, NoCredentialsError
@@ -375,8 +374,11 @@ def create_scan():
 
 def execute_scan(app, scan_id, connection_id, organization_id):
     with app.app_context():
+        import sys
+        print(f"DEBUG: execute_scan started scan_id={scan_id}", file=sys.stderr)
         scan = db.session.get(Scan, scan_id); connection = db.session.get(AWSConnection, connection_id)
         try:
+            print(f"DEBUG: connection.region = {connection.region}", file=sys.stderr)
             app.logger.info("SCAN_START scan_id=%s account_id=%s region=%s", scan.id, connection.account_id, connection.region)
             scan.status, scan.started_at = "RUNNING", datetime.now(timezone.utc); db.session.commit()
             discovery_session = verify_connection(connection.role_arn, connection.account_id, connection.external_id, connection.region, current_app.config["CLOUDGUARD_ROLE_NAME"])
@@ -384,10 +386,17 @@ def execute_scan(app, scan_id, connection_id, organization_id):
             app.logger.info("REGION_DISCOVERY scan_id=%s regions=%s", scan.id, regions)
             coverage = [ScanCoverage(scan_id=scan.id, account_id=connection.account_id, region=region, service=service, status="SCANNING") for region in regions for service in sorted(SUPPORTED_SERVICES)]
             db.session.add_all(coverage); db.session.commit()
+
+            # A commit expires the new coverage models.  Keeping those expired
+            # instances in this long-lived worker session makes SQLAlchemy try to
+            # flush their missing attribute state with every progress commit,
+            # resulting in KeyError("region").  Detach them and re-load only the
+            # scan/connection models the worker needs for the scan itself.
+            db.session.expunge_all()
+            scan = db.session.get(Scan, scan_id)
+            connection = db.session.get(AWSConnection, connection_id)
             def update(progress, stage):
                 scan.progress, scan.stage = progress, stage; db.session.commit()
-            # Expire all session state to clear any pending changes before accessing connection
-            db.session.expire_all()
             connection_role_arn = connection.role_arn
             connection_account_id = connection.account_id
             connection_external_id = connection.external_id
@@ -398,11 +407,15 @@ def execute_scan(app, scan_id, connection_id, organization_id):
                     account_id=connection_account_id,
                     region=region,
                     external_id=connection_external_id,
+                    session=discovery_session,
                 )
                 app.logger.info("SERVICE_SCAN scan_id=%s region=%s", scan.id, region)
                 items.extend(run_scan(scan, region_connection, connection_external_id, update))
             upsert_findings(scan, items)
-            for item in coverage:
+            completed_coverage = db.session.scalars(
+                db.select(ScanCoverage).where(ScanCoverage.scan_id == scan.id)
+            ).all()
+            for item in completed_coverage:
                 item.status = "COMPLETED"
                 item.findings_created = sum(1 for finding_item in items if finding_item.service == item.service and finding_item.region == item.region)
                 item.resources_scanned = item.findings_created
@@ -411,6 +424,11 @@ def execute_scan(app, scan_id, connection_id, organization_id):
             app.logger.info("SCAN_COMPLETE scan_id=%s findings=%s status=COMPLETED", scan.id, len(items))
             db.session.commit()
         except Exception as error:
+            import traceback
+            tb = traceback.format_exc()
+            # Log full traceback to help debug
+            app.logger.error("SCAN_EXCEPTION scan_id=%s error_type=%s error_msg=%s traceback=%s", 
+                scan.id, type(error).__name__, str(error)[:200], tb)
             app.logger.exception("Scan failed")
             db.session.rollback()
             diagnostic = classify_aws_error(error)
