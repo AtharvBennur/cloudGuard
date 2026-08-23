@@ -1,0 +1,34 @@
+services:
+  - type: web
+    name: cloudguard-api
+    runtime: python
+    rootDir: backend
+    buildCommand: pip install -r requirements.txt
+    startCommand: gunicorn --bind 0.0.0.0:$PORT run:app
+    envVars:
+      - key: DATABASE_URL
+        fromDatabase:
+          name: cloudguard-db
+          property: connectionString
+      - key: SECRET_KEY
+        generateValue: true
+      - key: JWT_SECRET_KEY
+        generateValue: true
+      - key: AWS_DEFAULT_REGION
+        value: us-east-1
+      - key: CLOUDGUARD_AWS_ACCOUNT_ID
+        sync: false
+      - key: CLOUDGUARD_EXTERNAL_ID
+        sync: false
+  - type: web
+    name: cloudguard-frontend
+    runtime: static
+    rootDir: frontend
+    buildCommand: npm ci && npm run build
+    staticPublishPath: dist
+    envVars:
+      - key: VITE_API_URL
+        sync: false
+databases:
+  - name: cloudguard-db
+    plan: free

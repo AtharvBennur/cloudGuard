@@ -1,0 +1,14 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Optional Lambda execution foundation for CloudGuard scanner workers.
+Parameters:
+  CloudGuardApiUrl:
+    Type: String
+    Description: Private or authenticated CloudGuard API endpoint used by the worker.
+Resources:
+  CloudGuardScannerLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      RetentionInDays: 30
+Outputs:
+  LogGroupName:
+    Value: !Ref CloudGuardScannerLogGroup

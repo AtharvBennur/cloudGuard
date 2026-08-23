@@ -1,0 +1,49 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Customer-side least-privilege role for CloudGuard read-only security scans.
+Parameters:
+  CloudGuardAccountId:
+    Type: String
+    Description: AWS account ID hosting the CloudGuard API.
+    AllowedPattern: '^[0-9]{12}$'
+  ExternalId:
+    Type: String
+    NoEcho: true
+    MinLength: 16
+Resources:
+  CloudGuardSecurityRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: CloudGuardSecurityRole
+      Description: Read-only access for CloudGuard posture scans.
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              AWS: !Sub arn:aws:iam::${CloudGuardAccountId}:root
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                sts:ExternalId: !Ref ExternalId
+      Policies:
+        - PolicyName: CloudGuardScannerReadOnly
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - sts:GetCallerIdentity
+                  - s3:GetAccountPublicAccessBlock
+                  - s3:GetEncryptionConfiguration
+                  - s3:GetBucketPublicAccessBlock
+                  - s3:ListAllMyBuckets
+                  - ec2:DescribeSecurityGroups
+                  - ec2:DescribeRegions
+                  - ec2:DescribeVpcs
+                  - iam:ListUsers
+                  - iam:ListMFADevices
+                  - cloudtrail:DescribeTrails
+                Resource: '*'
+Outputs:
+  RoleArn:
+    Value: !GetAtt CloudGuardSecurityRole.Arn

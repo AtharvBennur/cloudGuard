@@ -1,0 +1,5 @@
+# CloudGuard architecture
+
+CloudGuard is a modular Flask monolith backed by PostgreSQL. React calls the REST API with a JWT. The API assumes a customer-provided `CloudGuardSecurityRole` using STS and keeps temporary credentials in memory only. Scanner calls are made through boto3 clients created from that temporary session, and findings are persisted before a scan is marked `COMPLETED`.
+
+The direct scanner covers S3 public access/encryption, EC2 security groups, IAM MFA, and CloudTrail presence. Before a scan, CloudGuard discovers enabled regions through the verified customer session and records per-service coverage outcomes. The scanner registry and shared resource contract in `backend/app/services/aws/` provide the extension point for additional native service scanners. The scan worker currently runs in a background thread for local and single-process deployments; production deployments should move the same service function to a durable worker before enabling scheduled scans.

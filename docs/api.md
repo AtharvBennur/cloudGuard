@@ -1,0 +1,3 @@
+# API
+
+All API responses use `{ success, data, error }`. Public routes are `POST /api/auth/register` and `POST /api/auth/login`. Authenticated routes include `GET /api/dashboard`, `GET /api/findings`, `GET /api/assets`, `GET /api/coverage`, `GET /api/scans/:id/coverage`, `POST /api/aws-connections/prepare`, `GET /api/aws-connections`, `POST /api/scans`, `GET /api/scans`, `GET /api/scans/:id`, and `PATCH /api/findings/:id`. Send the JWT as `Authorization: Bearer <token>`.
