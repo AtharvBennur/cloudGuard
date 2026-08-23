@@ -24,14 +24,14 @@ def test_finding_identity_includes_service_for_deduplication():
     from app.routes.api import finding_identity
 
     class Item:
-        account_id = "123456789012"
+        account_id = "000000000000"
         region = "us-east-1"
         service = "S3"
         rule_id = "CG-S3-001"
         resource_id = "cloudguard-test-bucket"
 
     assert finding_identity(Item()) == (
-        "123456789012",
+        "000000000000",
         "us-east-1",
         "S3",
         "CG-S3-001",

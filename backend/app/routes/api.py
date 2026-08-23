@@ -3,13 +3,16 @@ import re
 import secrets
 import threading
 import copy
+import boto3
+from types import SimpleNamespace
 from botocore.exceptions import ClientError, NoCredentialsError
 from flask import Blueprint, current_app, jsonify, request, Response
 from flask_jwt_extended import create_access_token, get_jwt_identity, jwt_required
 from werkzeug.security import check_password_hash, generate_password_hash
 from ..extensions import db
 from ..models import AuditLog, AWSConnection, Finding, Organization, Scan, ScanCoverage, User
-from ..services.scanner import run_scan, score, verify_connection
+from ..services.scanner import classify_aws_error, run_scan, score, verify_connection
+from ..services.aws.permissions import get_all_required_actions, get_required_permissions
 from ..services.aws.service_discovery import discover_regions
 from ..services.aws.registry import SUPPORTED_SERVICES
 
@@ -23,6 +26,91 @@ def fail(code, message, status=400):
 
 def current_user():
     return db.session.get(User, get_jwt_identity())
+
+
+def permission_status_for_session(session, region: str, service_name: str, actions: list[str]):
+    if not actions:
+        return {"status": "OK"}
+    action = actions[0]
+    probes = {
+        "STS": lambda: session.client("sts").get_caller_identity(),
+        "S3": lambda: session.client("s3", region_name="us-east-1").list_buckets(),
+        "EC2": lambda: session.client("ec2", region_name=region or "us-east-1").describe_regions(),
+        "VPC": lambda: session.client("ec2", region_name=region or "us-east-1").describe_vpcs(),
+        "IAM": lambda: session.client("iam").list_users(),
+        "RDS": lambda: session.client("rds", region_name=region or "us-east-1").describe_db_instances(),
+        "Lambda": lambda: session.client("lambda", region_name=region or "us-east-1").list_functions(),
+        "DynamoDB": lambda: session.client("dynamodb", region_name=region or "us-east-1").list_tables(),
+        "EBS": lambda: session.client("ec2", region_name=region or "us-east-1").describe_volumes(),
+        "KMS": lambda: session.client("kms", region_name=region or "us-east-1").list_keys(),
+        "CloudTrail": lambda: session.client("cloudtrail", region_name=region or "us-east-1").describe_trails(includeShadowTrails=False),
+        "CloudWatch": lambda: session.client("logs", region_name=region or "us-east-1").describe_log_groups(),
+        "SNS": lambda: session.client("sns", region_name=region or "us-east-1").list_topics(),
+        "SQS": lambda: session.client("sqs", region_name=region or "us-east-1").list_queues(),
+        "API Gateway": lambda: session.client("apigateway", region_name=region or "us-east-1").get_rest_apis(),
+        "CloudFront": lambda: session.client("cloudfront").list_distributions(),
+        "Route 53": lambda: session.client("route53").list_hosted_zones(),
+        "ACM": lambda: session.client("acm", region_name=region or "us-east-1").list_certificates(),
+        "ECR": lambda: session.client("ecr", region_name=region or "us-east-1").describe_repositories(),
+        "ECS": lambda: session.client("ecs", region_name=region or "us-east-1").list_clusters(),
+        "EKS": lambda: session.client("eks", region_name=region or "us-east-1").list_clusters(),
+        "ELB": lambda: session.client("elbv2", region_name=region or "us-east-1").describe_load_balancers(),
+        "WAF": lambda: session.client("wafv2", region_name=region or "us-east-1").list_web_acls(Scope="REGIONAL"),
+        "ElastiCache": lambda: session.client("elasticache", region_name=region or "us-east-1").describe_cache_clusters(),
+        "OpenSearch": lambda: session.client("es", region_name=region or "us-east-1").list_domain_names(),
+        "Redshift": lambda: session.client("redshift", region_name=region or "us-east-1").describe_clusters(),
+        "Backup": lambda: session.client("backup", region_name=region or "us-east-1").list_backup_plans(),
+        "EventBridge": lambda: session.client("events", region_name=region or "us-east-1").list_event_buses(),
+        "Step Functions": lambda: session.client("states", region_name=region or "us-east-1").list_state_machines(),
+        "Auto Scaling": lambda: session.client("autoscaling", region_name=region or "us-east-1").describe_auto_scaling_groups(),
+        "Glue": lambda: session.client("glue", region_name=region or "us-east-1").get_databases(),
+        "Kinesis": lambda: session.client("kinesis", region_name=region or "us-east-1").list_streams(),
+    }
+    probe = probes.get(service_name)
+    if not probe:
+        return {"status": "OK"}
+    try:
+        probe()
+        return {"status": "OK"}
+    except ClientError as exc:
+        aws_error = exc.response.get("Error", {})
+        code = aws_error.get("Code")
+        if code in {"AccessDenied", "AccessDeniedException", "UnauthorizedOperation", "UnauthorizedException", "Forbidden"}:
+            return {"status": "MISSING_PERMISSION", "permission": action}
+        return {"status": "ERROR", "error_code": code, "message": aws_error.get("Message")}
+
+
+def validate_aws_connection(role_arn, account_id, external_id, region, expected_role_name="CloudGuardSecurityRole"):
+    try:
+        session = verify_connection(role_arn, account_id, external_id, region, expected_role_name)
+        identity = session.client("sts").get_caller_identity()
+        regions = discover_regions(session, region)
+        services = {}
+        for service_name, actions in get_required_permissions().items():
+            services[service_name] = permission_status_for_session(session, region, service_name, actions)
+        return {
+            "connected": True,
+            "account_id": identity.get("Account"),
+            "arn": identity.get("Arn"),
+            "user_id": identity.get("Account"),
+            "regions_available": len(regions),
+            "services": services,
+        }
+    except Exception as exc:
+        error_code = type(exc).__name__
+        message = str(exc)
+        if isinstance(exc, ClientError):
+            error = exc.response.get("Error", {})
+            error_code = error.get("Code", error_code)
+            message = error.get("Message", message)
+        return {
+            "connected": False,
+            "stage": "STS_ASSUME_ROLE",
+            "error_code": error_code,
+            "aws_message": message,
+            "required_permission": "sts:AssumeRole",
+        }
+
 
 def log(user, action, resource_type=None, resource_id=None, metadata=None):
     db.session.add(AuditLog(organization_id=user.organization_id, actor_id=user.id, action=action, resource_type=resource_type, resource_id=resource_id, metadata_json=metadata or {}))
@@ -62,6 +150,8 @@ def upsert_findings(scan, items):
         existing.source = item.source or "CLOUDGUARD_NATIVE"
         existing.resource_type = item.resource_type
         existing.resource_arn = item.resource_arn
+        existing.account_id = item.account_id
+        existing.region = item.region
         existing.remediation = item.remediation
         existing.status = "OPEN"
         existing.detected_at = item.detected_at or datetime.now(timezone.utc)
@@ -92,9 +182,19 @@ def register():
 @api.post("/auth/login")
 def login():
     payload = request.get_json(silent=True) or {}
-    user = db.session.scalar(db.select(User).where(User.email == payload.get("email", "").strip().lower()))
-    if not user or not check_password_hash(user.password_hash, payload.get("password", "")):
+    email = payload.get("email", "").strip().lower()
+    password = payload.get("password", "")
+    
+    if not email or not password:
+        return fail("VALIDATION_ERROR", "Email and password are required.", 400)
+    
+    user = db.session.scalar(db.select(User).where(User.email == email))
+    if not user:
         return fail("INVALID_CREDENTIALS", "Email or password is incorrect.", 401)
+    
+    if not check_password_hash(user.password_hash, password):
+        return fail("INVALID_CREDENTIALS", "Email or password is incorrect.", 401)
+    
     log(user, "LOGIN"); db.session.commit()
     return ok({"token": create_access_token(identity=user.id), "user": {"id": user.id, "email": user.email}})
 
@@ -142,15 +242,21 @@ def connection_package(item):
     return {"connection_id": item.id, "account_id": item.account_id, "external_id": item.external_id, "role_name": current_app.config["CLOUDGUARD_ROLE_NAME"], "template": cloudformation_template(current_app.config["CLOUDGUARD_AWS_ACCOUNT_ID"], item.external_id, current_app.config["CLOUDGUARD_ROLE_NAME"])}
 
 def _cloudformation_template(cloudguard_account_id, external_id, role_name):
-    configured_account = str(cloudguard_account_id or "").strip()
-    principal = configured_account if re.fullmatch(r"[0-9]{12}", configured_account) else "!Ref CloudGuardAccountId"
-    parameter = "" if principal != "!Ref CloudGuardAccountId" else "Parameters:\n  CloudGuardAccountId:\n    Type: String\n    Description: 12-digit AWS account ID hosting CloudGuard.\n    AllowedPattern: '^[0-9]{12}$'\n"
-    principal_yaml = f"!Sub arn:aws:iam::${{{principal[5:]}}}:root" if principal.startswith("!Ref ") else f"arn:aws:iam::{principal}:root"
-    return f"""AWSTemplateFormatVersion: '2010-09-09'\nDescription: CloudGuard read-only security posture role\n{parameter}Resources:\n  CloudGuardSecurityRole:\n    Type: AWS::IAM::Role\n    Properties:\n      RoleName: {role_name}\n      AssumeRolePolicyDocument:\n        Version: '2012-10-17'\n        Statement:\n          - Effect: Allow\n            Principal:\n              AWS: {principal_yaml}\n            Action: sts:AssumeRole\n            Condition:\n              StringEquals:\n                sts:ExternalId: {external_id}\n      Policies:\n        - PolicyName: CloudGuardScannerReadOnly\n          PolicyDocument:\n            Version: '2012-10-17'\n            Statement:\n              - Effect: Allow\n                Action: [sts:GetCallerIdentity, s3:GetBucketEncryption, s3:GetPublicAccessBlock, s3:ListAllMyBuckets, ec2:DescribeSecurityGroups, iam:ListUsers, iam:ListMFADevices, cloudtrail:DescribeTrails]\n                Resource: '*'\nOutputs:\n  RoleArn:\n    Value: !GetAtt CloudGuardSecurityRole.Arn\n"""
+    """Generate the CloudFormation template delivered to customers.
+
+    Per product requirements the generated template MUST:
+      - have exactly one parameter: ExternalId (required, NoEcho, MinLength=16)
+      - NOT include a CloudGuardAccountId parameter
+      - hardcode the CloudGuard account ID principal to arn:aws:iam::595529182661:root
+      - require sts:ExternalId condition using !Ref ExternalId
+      - create CloudGuardSecurityRole and output RoleArn
+    """
+    actions = get_all_required_actions()
+    actions_yaml = "\n".join(f"                  - {action}" for action in actions)
+    return f"""AWSTemplateFormatVersion: '2010-09-09'\nDescription: CloudGuard read-only security posture role\nParameters:\n  ExternalId:\n    Type: String\n    NoEcho: true\n    MinLength: 16\n    Description: Unique External ID generated by CloudGuard for this connection.\nResources:\n  CloudGuardSecurityRole:\n    Type: AWS::IAM::Role\n    Properties:\n      RoleName: {role_name}\n      Description: Read-only access for CloudGuard posture scans.\n      Tags:\n        - Key: CloudGuardManaged\n          Value: 'true'\n        - Key: CloudGuardVersion\n          Value: '2.0.0'\n      AssumeRolePolicyDocument:\n        Version: '2012-10-17'\n        Statement:\n          - Effect: Allow\n            Principal:\n              AWS: arn:aws:iam::595529182661:root\n            Action: sts:AssumeRole\n            Condition:\n              StringEquals:\n                sts:ExternalId: !Ref ExternalId\n      Policies:\n        - PolicyName: CloudGuardScannerReadOnly\n          PolicyDocument:\n            Version: '2012-10-17'\n            Statement:\n              - Effect: Allow\n                Action:\n{actions_yaml}\n                Resource: '*'\nOutputs:\n  RoleArn:\n    Value: !GetAtt CloudGuardSecurityRole.Arn\n"""
 
 def cloudformation_template(cloudguard_account_id, external_id, role_name):
-    template = _cloudformation_template(cloudguard_account_id, external_id, role_name)
-    return template.replace("s3:GetBucketEncryption", "s3:GetAccountPublicAccessBlock, s3:GetEncryptionConfiguration").replace("s3:GetPublicAccessBlock", "s3:GetBucketPublicAccessBlock").replace("ec2:DescribeSecurityGroups", "ec2:DescribeSecurityGroups, ec2:DescribeRegions, ec2:DescribeVpcs")
+    return _cloudformation_template(cloudguard_account_id, external_id, role_name)
 
 @api.get("/aws-connections/<connection_id>/template")
 @jwt_required()
@@ -158,6 +264,48 @@ def download_template(connection_id):
     user = current_user(); item = db.session.scalar(db.select(AWSConnection).where(AWSConnection.id == connection_id, AWSConnection.organization_id == user.organization_id))
     if not item: return fail("NOT_FOUND", "Connection package not found.", 404)
     return Response(cloudformation_template(current_app.config["CLOUDGUARD_AWS_ACCOUNT_ID"], item.external_id, current_app.config["CLOUDGUARD_ROLE_NAME"]), mimetype="text/yaml", headers={"Content-Disposition": "attachment; filename=cloudguard-role.yaml"})
+
+@api.get("/aws/permissions")
+@jwt_required()
+def aws_permissions():
+    return ok(get_required_permissions())
+
+@api.post("/aws/validate-permissions")
+@jwt_required()
+def validate_permissions():
+    user = current_user(); payload = request.get_json(silent=True) or {}
+    connection_id = payload.get("connection_id")
+    if connection_id:
+        connection = db.session.scalar(db.select(AWSConnection).where(AWSConnection.id == connection_id, AWSConnection.organization_id == user.organization_id))
+        if not connection: return fail("NOT_FOUND", "AWS connection not found.", 404)
+        role_arn, account_id, external_id, region = connection.role_arn, connection.account_id, connection.external_id, connection.region
+    else:
+        role_arn = str(payload.get("role_arn", "")).strip(); account_id = str(payload.get("account_id", "")).strip(); external_id = str(payload.get("external_id", "")).strip(); region = payload.get("region") or current_app.config["AWS_DEFAULT_REGION"]
+        if not role_arn or not account_id or not external_id:
+            return fail("VALIDATION_ERROR", "role_arn, account_id, and external_id are required.", 400)
+    result = validate_aws_connection(role_arn, account_id, external_id, region, current_app.config["CLOUDGUARD_ROLE_NAME"])
+    if not result.get("connected"):
+        return fail("AWS_CONNECTION_DIAGNOSTIC_FAILED", result.get("aws_message") or "CloudGuard could not validate the AWS connection.", 422)
+    return ok(result)
+
+@api.post("/aws/test-connection")
+@jwt_required()
+def test_connection():
+    user = current_user(); payload = request.get_json(silent=True) or {}
+    role_arn = str(payload.get("role_arn", "")).strip(); account_id = str(payload.get("account_id", "")).strip(); external_id = str(payload.get("external_id", "")).strip(); region = payload.get("region") or current_app.config["AWS_DEFAULT_REGION"]
+    if not role_arn or not account_id or not external_id:
+        return fail("VALIDATION_ERROR", "role_arn, account_id, and external_id are required.", 400)
+    result = validate_aws_connection(role_arn, account_id, external_id, region, current_app.config["CLOUDGUARD_ROLE_NAME"])
+    if not result.get("connected"):
+        return fail("AWS_TEST_CONNECTION_FAILED", result.get("aws_message") or "CloudGuard could not validate the AWS connection.", 422)
+    return ok({
+        "success": True,
+        "account_id": result["account_id"],
+        "role_arn": role_arn,
+        "sts_verified": True,
+        "regions_discovered": result["regions_available"],
+        "services": result["services"],
+    })
 
 @api.post("/aws-connections/verify")
 @jwt_required()
@@ -175,11 +323,17 @@ def verify_aws_connection():
         if isinstance(error, NoCredentialsError):
             return fail("CLOUDGUARD_AWS_IDENTITY_MISSING", "The CloudGuard backend has no AWS identity to call STS. Configure its AWS role or deployment credentials.", 422)
         if isinstance(error, ClientError):
-            code = error.response.get("Error", {}).get("Code")
-            if code in {"InvalidClientTokenId", "UnrecognizedClientException", "ExpiredToken"}: message = "The CloudGuard backend AWS credentials are invalid or expired. Configure a valid CloudGuard AWS role or credential chain, then retry."
-            elif code == "AccessDenied": message = "STS denied AssumeRole. Check that the customer role trusts the CloudGuard AWS account and exact external ID."
-            elif code in {"NoSuchEntity", "ResourceNotFoundException"}: message = "The CloudGuardSecurityRole was not found in the submitted AWS account."
-            else: message = "AWS rejected the role verification. Check the trust policy, external ID, and role permissions."
+            err = error.response.get("Error", {})
+            code = err.get("Code")
+            aws_message = err.get("Message", str(error))
+            # Preserve the real AWS error code/message rather than substituting a generic credentials message.
+            if code == "AccessDenied":
+                message = f"STS denied AssumeRole: {aws_message}"
+            elif code in {"NoSuchEntity", "ResourceNotFoundException"}:
+                message = f"CloudGuardSecurityRole not found: {aws_message}"
+            else:
+                # For InvalidClientTokenId, ExpiredToken, etc. return the AWS message so the caller can see the precise failure category.
+                message = aws_message
             return fail(f"AWS_{code.upper() if code else 'ROLE_VERIFICATION_FAILED'}", message, 422)
         return fail("AWS_ROLE_VERIFICATION_FAILED", "CloudGuard could not verify this role. Check the trust policy, external ID, and permissions.", 422)
     item.role_arn, item.region, item.status, item.last_error, item.last_verified_at = role_arn, region, "CONNECTED", None, datetime.now(timezone.utc)
@@ -214,6 +368,7 @@ def create_scan():
     running = db.session.scalar(db.select(Scan).where(Scan.connection_id == connection.id, Scan.status.in_(["QUEUED", "RUNNING"])))
     if running: return fail("SCAN_ALREADY_RUNNING", "A scan is already running for this AWS connection.", 409)
     scan = Scan(organization_id=user.organization_id, connection_id=connection.id); db.session.add(scan); log(user, "SCAN_STARTED", "Scan", scan.id); db.session.commit()
+    current_app.logger.info("SCAN_CREATE scan_id=%s connection_id=%s account_id=%s region=%s", scan.id, connection.id, connection.account_id, connection.region)
     app = current_app._get_current_object()
     threading.Thread(target=execute_scan, args=(app, scan.id, connection.id, user.organization_id), daemon=True).start()
     return ok(serialize_scan(scan), 202)
@@ -222,18 +377,30 @@ def execute_scan(app, scan_id, connection_id, organization_id):
     with app.app_context():
         scan = db.session.get(Scan, scan_id); connection = db.session.get(AWSConnection, connection_id)
         try:
+            app.logger.info("SCAN_START scan_id=%s account_id=%s region=%s", scan.id, connection.account_id, connection.region)
             scan.status, scan.started_at = "RUNNING", datetime.now(timezone.utc); db.session.commit()
             discovery_session = verify_connection(connection.role_arn, connection.account_id, connection.external_id, connection.region, current_app.config["CLOUDGUARD_ROLE_NAME"])
             regions = discover_regions(discovery_session, connection.region)
+            app.logger.info("REGION_DISCOVERY scan_id=%s regions=%s", scan.id, regions)
             coverage = [ScanCoverage(scan_id=scan.id, account_id=connection.account_id, region=region, service=service, status="SCANNING") for region in regions for service in sorted(SUPPORTED_SERVICES)]
             db.session.add_all(coverage); db.session.commit()
             def update(progress, stage):
                 scan.progress, scan.stage = progress, stage; db.session.commit()
+            # Expire all session state to clear any pending changes before accessing connection
+            db.session.expire_all()
+            connection_role_arn = connection.role_arn
+            connection_account_id = connection.account_id
+            connection_external_id = connection.external_id
             items = []
             for region in regions:
-                region_connection = copy.copy(connection)
-                region_connection.region = region
-                items.extend(run_scan(scan, region_connection, connection.external_id, update))
+                region_connection = SimpleNamespace(
+                    role_arn=connection_role_arn,
+                    account_id=connection_account_id,
+                    region=region,
+                    external_id=connection_external_id,
+                )
+                app.logger.info("SERVICE_SCAN scan_id=%s region=%s", scan.id, region)
+                items.extend(run_scan(scan, region_connection, connection_external_id, update))
             upsert_findings(scan, items)
             for item in coverage:
                 item.status = "COMPLETED"
@@ -241,18 +408,19 @@ def execute_scan(app, scan_id, connection_id, organization_id):
                 item.resources_scanned = item.findings_created
                 item.completed_at = datetime.now(timezone.utc)
             scan.score = score(items); scan.status, scan.progress, scan.stage, scan.completed_at = "COMPLETED", 100, f"Scan completed across {len(regions)} enabled regions", datetime.now(timezone.utc)
+            app.logger.info("SCAN_COMPLETE scan_id=%s findings=%s status=COMPLETED", scan.id, len(items))
             db.session.commit()
         except Exception as error:
             app.logger.exception("Scan failed")
             db.session.rollback()
-            detail = "AWS scan failed. Check customer role permissions."
-            if isinstance(error, ClientError):
-                aws_error = error.response.get("Error", {})
-                detail = f"AWS {aws_error.get('Code', 'error')}: {aws_error.get('Message', 'request rejected')}"
+            diagnostic = classify_aws_error(error)
+            detail = f"{diagnostic['aws_code']}: {diagnostic['message']}"
+            if diagnostic["type"] == "APPLICATION_ERROR":
+                detail = f"Application error: {diagnostic['message']}"
             failed_coverage = db.session.scalars(db.select(ScanCoverage).where(ScanCoverage.scan_id == scan.id, ScanCoverage.status == "SCANNING")).all()
             for item in failed_coverage:
-                item.status = "PERMISSION_DENIED" if isinstance(error, ClientError) and error.response.get("Error", {}).get("Code") in {"AccessDenied", "AccessDeniedException"} else "FAILED"
-                item.error_code = error.response.get("Error", {}).get("Code") if isinstance(error, ClientError) else type(error).__name__
+                item.status = "PERMISSION_DENIED" if diagnostic["type"] == "PERMISSION_DENIED" else "FAILED"
+                item.error_code = diagnostic["aws_code"]
                 item.error_message = detail
                 item.completed_at = datetime.now(timezone.utc)
             scan.status, scan.error, scan.stage = "FAILED", f"AWS_SCAN_FAILED: {detail}", "Scan failed"; db.session.commit()
@@ -325,3 +493,29 @@ def update_finding(finding_id):
 @jwt_required()
 def audit_logs():
     user = current_user(); items = db.session.scalars(db.select(AuditLog).where(AuditLog.organization_id == user.organization_id).order_by(AuditLog.created_at.desc()).limit(100)).all(); return ok([{"action": x.action, "resource_type": x.resource_type, "resource_id": x.resource_id, "created_at": x.created_at.isoformat()} for x in items])
+
+
+@api.get("/internal/aws-diagnostic")
+@jwt_required()
+def internal_aws_diagnostic():
+    """Temporary diagnostic endpoint: checks the host STS identity using a fresh boto3.Session(region_name="us-east-1").
+
+    Returns only:
+      - host_sts: "PASS" or "FAIL"
+      - account: account id or None
+      - arn: arn string or None
+      - region: "us-east-1"
+
+    Never logs or returns credentials.
+    """
+    region = "us-east-1"
+    try:
+        session = boto3.Session(region_name=region)
+        sts = session.client("sts")
+        identity = sts.get_caller_identity()
+        account = identity.get("Account")
+        arn = identity.get("Arn")
+        return ok({"host_sts": "PASS", "account": account, "arn": arn, "region": region})
+    except Exception:
+        # Do not expose exception details or credentials; return a controlled failure response.
+        return ok({"host_sts": "FAIL", "account": None, "arn": None, "region": region})

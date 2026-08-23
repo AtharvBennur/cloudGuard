@@ -1,12 +1,41 @@
+import logging
 import re
 import boto3
-from botocore.exceptions import BotoCoreError, ClientError
+from botocore.exceptions import BotoCoreError, ClientError, NoCredentialsError
 from ..models import Finding
+from .aws.base import normalize_region
+from .aws.registry import SCANNER_REGISTRY
 
 SEVERITY_DEDUCTIONS = {"CRITICAL": 15, "HIGH": 10, "MEDIUM": 5, "LOW": 2}
 
 
+def classify_aws_error(error):
+    if isinstance(error, NoCredentialsError):
+        return {"type": "AWS_CREDENTIAL_ERROR", "aws_code": "NoCredentialsError", "message": "The CloudGuard backend has no valid AWS credentials configured. Use AWS SSO/profile or valid environment credentials."}
+    if isinstance(error, ClientError):
+        error_info = error.response.get("Error", {})
+        code = error_info.get("Code")
+        if code in {"AccessDenied", "AccessDeniedException", "UnauthorizedOperation", "UnauthorizedException", "Forbidden"}:
+            return {"type": "PERMISSION_DENIED", "aws_code": code, "message": error_info.get("Message", str(error))}
+        if code in {"Throttling", "ThrottlingException", "RequestLimitExceeded", "TooManyRequestsException"}:
+            return {"type": "THROTTLED", "aws_code": code, "message": error_info.get("Message", str(error))}
+        if code in {"ExpiredToken", "InvalidClientTokenId", "UnrecognizedClientException"}:
+            return {"type": "AUTHENTICATION_ERROR", "aws_code": code, "message": error_info.get("Message", str(error))}
+        if code in {"EndpointConnectionError"}:
+            return {"type": "AWS_NETWORK_ERROR", "aws_code": code, "message": error_info.get("Message", str(error))}
+        if code in {"ParamValidationError", "ValidationError"}:
+            return {"type": "AWS_REQUEST_ERROR", "aws_code": code, "message": error_info.get("Message", str(error))}
+        return {"type": "AWS_API_ERROR", "aws_code": code, "message": error_info.get("Message", str(error))}
+    if isinstance(error, BotoCoreError):
+        return {"type": "AWS_API_ERROR", "aws_code": type(error).__name__, "message": str(error)}
+    return {"type": "APPLICATION_ERROR", "aws_code": type(error).__name__, "message": str(error)}
+
+
 def assumed_session(role_arn, external_id, region):
+    region = normalize_region(region, "us-east-1")
+    default_session = boto3.session.Session()
+    if default_session.get_credentials() is None:
+        raise NoCredentialsError({"message": "No AWS credentials were found for the CloudGuard backend. Configure AWS SSO/profile or a valid role credential chain."})
     sts = boto3.client("sts", region_name=region)
     response = sts.assume_role(RoleArn=role_arn, RoleSessionName="cloudguard-scan", ExternalId=external_id)
     credentials = response["Credentials"]
@@ -41,69 +70,51 @@ def verify_connection(role_arn, account_id, external_id, region, expected_role_n
     return session
 
 
-def finding(scan, connection, rule_id, title, description, severity, service, resource_type, resource_id, remediation, arn=None):
+def finding(scan, connection, rule_id, title, description, severity, service, resource_type, resource_id, remediation, arn=None, resource_region=None):
+    region = normalize_region(resource_region or getattr(connection, "region", None), "us-east-1")
     return Finding(
         organization_id=scan.organization_id, scan_id=scan.id, rule_id=rule_id, title=title,
         description=description, severity=severity, service=service, source="CLOUDGUARD_NATIVE",
         resource_type=resource_type, resource_id=resource_id, resource_arn=arn,
-        account_id=connection.account_id, region=connection.region, remediation=remediation,
+        account_id=connection.account_id, region=region, remediation=remediation,
     )
 
 def run_scan(scan, connection, external_id, update):
     session = verify_connection(connection.role_arn, connection.account_id, external_id, connection.region)
     results = []
-    update(20, "Scanning S3")
-    s3 = session.client("s3")
-    try:
-        account_public = session.client("s3control").get_public_access_block(AccountId=connection.account_id)["PublicAccessBlockConfiguration"]
-        if not all(account_public.values()):
-            results.append(finding(scan, connection, "CG-S3-001", "S3 account public access is not fully blocked", "The account allows one or more public S3 access paths.", "HIGH", "S3", "AWS::S3::Account", "account", "Enable all S3 account-level public access block settings."))
-    except ClientError as error:
-        if error.response["Error"]["Code"] not in {"NoSuchPublicAccessBlockConfiguration", "NotImplemented"}:
-            raise
-    for bucket in s3.list_buckets().get("Buckets", []):
-        name = bucket["Name"]
+    scanners = list(SCANNER_REGISTRY.values())
+    total = len(scanners) or 1
+    logger = logging.getLogger(__name__)
+    region = normalize_region(getattr(connection, "region", None), "us-east-1")
+    for index, scanner_cls in enumerate(scanners, start=1):
         try:
-            public = s3.get_public_access_block(Bucket=name)["PublicAccessBlockConfiguration"]
-            if not all(public.values()):
-                results.append(finding(scan, connection, "CG-S3-001", "S3 bucket public access is not fully blocked", "The bucket allows one or more public access paths.", "HIGH", "S3", "AWS::S3::Bucket", name, "Enable all S3 public access block settings."))
-        except ClientError as error:
-            if error.response["Error"]["Code"] == "NoSuchPublicAccessBlockConfiguration":
-                results.append(finding(scan, connection, "CG-S3-001", "S3 bucket public access is not fully blocked", "The bucket has no public access block configuration.", "HIGH", "S3", "AWS::S3::Bucket", name, "Enable all S3 public access block settings."))
-            elif error.response["Error"]["Code"] not in {"NoSuchPublicAccessBlockConfiguration"}:
-                raise
-        try:
-            s3.get_bucket_encryption(Bucket=name)
-        except ClientError as error:
-            if error.response["Error"]["Code"] == "ServerSideEncryptionConfigurationNotFoundError":
-                results.append(finding(scan, connection, "CG-S3-002", "S3 bucket encryption is disabled", "Data at rest is not configured for server-side encryption.", "MEDIUM", "S3", "AWS::S3::Bucket", name, "Enable default server-side encryption."))
-            elif error.response["Error"]["Code"] != "ServerSideEncryptionConfigurationNotFoundError":
-                raise
-    update(40, "Scanning Security Groups")
-    ec2 = session.client("ec2")
-    groups = ec2.describe_security_groups().get("SecurityGroups", [])
-    for group in groups:
-        for permission in group.get("IpPermissions", []):
-            ranges = {item.get("CidrIp") for item in permission.get("IpRanges", [])}
-            if "0.0.0.0/0" not in ranges:
+            scanner = scanner_cls()
+            update(int((index / total) * 90), f"Scanning {scanner.service_name}")
+            resources = scanner.discover_resources(session, region)
+            if not resources:
+                service_findings = scanner.scan(session, None, scan, connection)
+                results.extend(service_findings)
                 continue
-            port = permission.get("FromPort")
-            if port == 22:
-                results.append(finding(scan, connection, "CG-SG-001", "SSH exposed to the internet", "TCP port 22 accepts traffic from 0.0.0.0/0.", "CRITICAL", "EC2", "AWS::EC2::SecurityGroup", group["GroupId"], "Restrict SSH ingress to approved CIDR ranges.", group.get("GroupArn")))
-            elif port == 3389:
-                results.append(finding(scan, connection, "CG-SG-002", "RDP exposed to the internet", "TCP port 3389 accepts traffic from 0.0.0.0/0.", "CRITICAL", "EC2", "AWS::EC2::SecurityGroup", group["GroupId"], "Restrict RDP ingress to approved CIDR ranges.", group.get("GroupArn")))
-            elif port in {3306, 5432, 1433, 6379, 27017}:
-                results.append(finding(scan, connection, "CG-SG-003", "Database port exposed to the internet", "A common database port accepts traffic from 0.0.0.0/0.", "HIGH", "EC2", "AWS::EC2::SecurityGroup", group["GroupId"], "Restrict database ingress to private application networks.", group.get("GroupArn")))
-    update(60, "Scanning IAM")
-    iam = session.client("iam")
-    for user in iam.list_users().get("Users", []):
-        mfa = iam.list_mfa_devices(UserName=user["UserName"]).get("MFADevices", [])
-        if not mfa:
-            results.append(finding(scan, connection, "CG-IAM-001", "IAM user has no MFA", "The IAM user can authenticate without multi-factor authentication.", "HIGH", "IAM", "AWS::IAM::User", user["UserName"], "Require MFA and prefer federated access."))
-    update(80, "Scanning CloudTrail")
-    trails = session.client("cloudtrail").describe_trails(includeShadowTrails=False).get("trailList", [])
-    if not trails:
-        results.append(finding(scan, connection, "CG-CT-001", "CloudTrail is not configured", "No CloudTrail trail was returned for this account and region.", "HIGH", "CloudTrail", "AWS::CloudTrail::Trail", "account", "Create a multi-region CloudTrail trail with protected log storage."))
+            for resource in resources:
+                resource_region = normalize_region(getattr(resource, "region", None), "global")
+                logger.info(
+                    "SCAN_CONTEXT scan_id=%s service=%s region=%s resource_id=%s",
+                    getattr(scan, "id", None),
+                    getattr(resource, "service", scanner.service_name),
+                    resource_region,
+                    getattr(resource, "resource_id", None),
+                )
+                findings = scanner.scan_resource(session, resource, scan, connection)
+                results.extend(findings)
+        except ClientError as error:
+            code = error.response.get("Error", {}).get("Code")
+            if code in {"AccessDenied", "AccessDeniedException", "UnauthorizedOperation", "UnauthorizedException", "Forbidden"}:
+                continue
+            if code in {"Throttling", "ThrottlingException", "RequestLimitExceeded", "TooManyRequestsException"}:
+                continue
+            raise
+        except Exception:
+            raise
     update(100, "Scan completed")
     return results
 

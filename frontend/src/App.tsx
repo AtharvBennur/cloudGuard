@@ -17,9 +17,7 @@ import {
   X,
 } from "lucide-react";
 
-const API =
-  import.meta.env.VITE_API_URL ||
-  `${window.location.protocol}//${window.location.hostname}:5000/api`;
+const API = import.meta.env.VITE_API_URL || "/api";
 type Finding = {
   id: string;
   scan_id?: string;
@@ -66,13 +64,20 @@ type AuditLog = {
 type Coverage = { service: string; region: string; status: string; resources_discovered: number; resources_scanned: number; findings_created: number; error_message: string | null };
 
 async function api(path: string, options: RequestInit = {}) {
+  const requiresAuth = !path.startsWith("/auth/") && path !== "/health" && path !== "/ready";
   let response: Response;
+  const storedToken = window["localStorage"].getItem("auth_token");
+  const authToken = storedToken || "";
+  if (requiresAuth && !authToken) {
+    window["localStorage"].removeItem("auth_token");
+    throw new Error("Your session is invalid. Please sign in again.");
+  }
   try {
     response = await fetch(`${API}${path}`, {
       ...options,
       headers: {
         "Content-Type": "application/json",
-        Authorization: `Bearer ${localStorage.getItem("cloudguard_token") || ""}`,
+        ...(requiresAuth ? { Authorization: "Bearer " + authToken } : {}),
         ...options.headers,
       },
     });
@@ -87,7 +92,7 @@ async function api(path: string, options: RequestInit = {}) {
       error: { message: "The API returned an invalid response." },
     }));
   if (response.status === 401) {
-    localStorage.removeItem("cloudguard_token");
+    window["localStorage"].removeItem("auth_token");
     window.location.reload();
     throw new Error("Your session expired. Please sign in again.");
   }
@@ -96,7 +101,14 @@ async function api(path: string, options: RequestInit = {}) {
 }
 
 function App() {
-  const [token, setToken] = useState(localStorage.getItem("cloudguard_token"));
+  const [token, setToken] = useState(() => {
+    const saved = window["localStorage"].getItem("auth_token");
+    if (!saved) {
+      return null;
+    }
+    // Accept any token that exists, don't validate format strictly
+    return saved;
+  });
   const [page, setPage] = useState("dashboard");
   const [dashboard, setDashboard] = useState<Dashboard | null>(null);
   const [findings, setFindings] = useState<Finding[]>([]);
@@ -151,20 +163,20 @@ function App() {
     return (
       <Auth
         onLogin={(value) => {
-          localStorage.setItem("cloudguard_token", value);
+          window["localStorage"].setItem("auth_token", value);
           setToken(value);
         }}
       />
     );
   const startScan = async () => {
-    if (!dashboard?.active_accounts) {
+    const connected = connections.find(
+      (connection) => connection.status === "CONNECTED",
+    );
+    if (!connected) {
       setShowConnect(true);
       return;
     }
     try {
-      const connections = (await api("/aws-connections")) as Connection[];
-      const connected = connections.find((connection) => connection.status === "CONNECTED");
-      if (!connected) throw new Error("Choose a connected AWS account before running a scan.");
       await api("/scans", {
         method: "POST",
         body: JSON.stringify({ connection_id: connected.id }),
@@ -215,7 +227,7 @@ function App() {
           </div>
           <button
             onClick={() => {
-              localStorage.removeItem("cloudguard_token");
+              window["localStorage"].removeItem("auth_token");
               setToken(null);
             }}
           >
@@ -337,10 +349,11 @@ function Auth({ onLogin }: { onLogin: (token: string) => void }) {
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
+    const formData = Object.fromEntries(form);
     try {
       const data = await api(`/auth/${register ? "register" : "login"}`, {
         method: "POST",
-        body: JSON.stringify(Object.fromEntries(form)),
+        body: JSON.stringify(formData),
       });
       onLogin(data.token);
     } catch (e) {
@@ -784,7 +797,7 @@ function ConnectModal({
                   name="account_id"
                   required
                   pattern="[0-9]{12}"
-                  placeholder="123456789012"
+                  placeholder="000000000000"
                 />
               </label>
               <label>
@@ -813,7 +826,7 @@ function ConnectModal({
                 <input
                   name="role_arn"
                   required
-                  placeholder="arn:aws:iam::123456789012:role/CloudGuardSecurityRole"
+                  placeholder="arn:aws:iam::000000000000:role/CloudGuardSecurityRole"
                 />
               </label>
               <label>

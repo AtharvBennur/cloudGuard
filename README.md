@@ -139,7 +139,7 @@ DATABASE_URL=postgresql+psycopg://cloudguard:password@localhost:5432/cloudguard
 SECRET_KEY=long-random-application-secret
 JWT_SECRET_KEY=different-long-random-jwt-secret
 AWS_DEFAULT_REGION=us-east-1
-CLOUDGUARD_AWS_ACCOUNT_ID=123456789012
+CLOUDGUARD_AWS_ACCOUNT_ID=000000000000
 CLOUDGUARD_ROLE_NAME=CloudGuardSecurityRole
 ```
 

@@ -1,0 +1,140 @@
+2026-08-23 16:14:43,428 INFO APPLICATION_START app=CloudGuard
+2026-08-23 16:14:43,428 INFO APPLICATION_START app=CloudGuard
+2026-08-23 16:14:43,468 INFO APPLICATION_START app=CloudGuard
+2026-08-23 16:14:43,468 INFO APPLICATION_START app=CloudGuard
+2026-08-23 16:14:43,603 WARNING  * Debugger is active!
+2026-08-23 16:14:43,616 INFO  * Debugger PIN: 479-018-972
+2026-08-23 16:14:43,714 INFO APPLICATION_START app=CloudGuard
+2026-08-23 16:14:43,714 INFO APPLICATION_START app=CloudGuard
+2026-08-23 16:14:43,725 INFO APPLICATION_START app=CloudGuard
+2026-08-23 16:14:43,725 INFO APPLICATION_START app=CloudGuard
+2026-08-23 16:14:43,775 INFO APPLICATION_START app=CloudGuard
+2026-08-23 16:14:43,775 INFO APPLICATION_START app=CloudGuard
+2026-08-23 16:14:43,842 WARNING  * Debugger is active!
+2026-08-23 16:14:43,855 INFO  * Debugger PIN: 479-018-972
+2026-08-23 16:14:43,914 WARNING  * Debugger is active!
+2026-08-23 16:14:43,915 WARNING  * Debugger is active!
+2026-08-23 16:14:43,927 INFO  * Debugger PIN: 479-018-972
+2026-08-23 16:14:43,928 INFO  * Debugger PIN: 479-018-972
+2026-08-23 16:14:44,071 WARNING  * Debugger is active!
+2026-08-23 16:14:44,083 INFO  * Debugger PIN: 479-018-972
+2026-08-23 16:14:49,283 INFO  * Detected change in 'C:\\Users\\athar\\OneDrive\\Documents\\CloudGuard\\backend\\app\\__init__.py', reloading
+2026-08-23 16:14:49,301 INFO  * Detected change in 'C:\\Users\\athar\\OneDrive\\Documents\\CloudGuard\\backend\\app\\__init__.py', reloading
+2026-08-23 16:14:49,420 INFO  * Detected change in 'C:\\Users\\athar\\OneDrive\\Documents\\CloudGuard\\backend\\app\\__init__.py', reloading
+2026-08-23 16:14:50,041 INFO  * Detected change in 'C:\\Users\\athar\\OneDrive\\Documents\\CloudGuard\\backend\\app\\__init__.py', reloading
+2026-08-23 16:14:50,236 INFO  * Detected change in 'C:\\Users\\athar\\OneDrive\\Documents\\CloudGuard\\backend\\app\\__init__.py', reloading
+2026-08-23 16:14:54,721 INFO APPLICATION_START app=CloudGuard
+2026-08-23 16:14:54,721 INFO APPLICATION_START app=CloudGuard
+2026-08-23 16:14:54,726 INFO APPLICATION_START app=CloudGuard
+2026-08-23 16:14:54,726 INFO APPLICATION_START app=CloudGuard
+2026-08-23 16:14:54,793 INFO APPLICATION_START app=CloudGuard
+2026-08-23 16:14:54,793 INFO APPLICATION_START app=CloudGuard
+2026-08-23 16:14:54,867 WARNING  * Debugger is active!
+2026-08-23 16:14:54,881 INFO  * Debugger PIN: 479-018-972
+2026-08-23 16:14:54,933 INFO APPLICATION_START app=CloudGuard
+2026-08-23 16:14:54,933 INFO APPLICATION_START app=CloudGuard
+2026-08-23 16:14:54,985 INFO APPLICATION_START app=CloudGuard
+2026-08-23 16:14:54,985 INFO APPLICATION_START app=CloudGuard
+2026-08-23 16:14:55,086 WARNING  * Debugger is active!
+2026-08-23 16:14:55,099 INFO  * Debugger PIN: 479-018-972
+2026-08-23 16:14:55,106 WARNING  * Debugger is active!
+2026-08-23 16:14:55,127 INFO  * Debugger PIN: 479-018-972
+2026-08-23 16:14:55,158 WARNING  * Debugger is active!
+2026-08-23 16:14:55,171 INFO  * Debugger PIN: 479-018-972
+2026-08-23 16:14:55,211 WARNING  * Debugger is active!
+2026-08-23 16:14:55,226 INFO  * Debugger PIN: 479-018-972
+2026-08-23 16:14:56,056 INFO  * Detected change in 'C:\\Users\\athar\\OneDrive\\Documents\\CloudGuard\\backend\\app\\routes\\api.py', reloading
+2026-08-23 16:14:56,282 INFO  * Detected change in 'C:\\Users\\athar\\OneDrive\\Documents\\CloudGuard\\backend\\app\\routes\\api.py', reloading
+2026-08-23 16:14:56,328 INFO  * Detected change in 'C:\\Users\\athar\\OneDrive\\Documents\\CloudGuard\\backend\\app\\routes\\api.py', reloading
+2026-08-23 16:14:56,344 INFO  * Detected change in 'C:\\Users\\athar\\OneDrive\\Documents\\CloudGuard\\backend\\app\\routes\\api.py', reloading
+2026-08-23 16:14:56,402 INFO  * Detected change in 'C:\\Users\\athar\\OneDrive\\Documents\\CloudGuard\\backend\\app\\routes\\api.py', reloading
+2026-08-23 16:15:01,375 INFO APPLICATION_START app=CloudGuard
+2026-08-23 16:15:01,375 INFO APPLICATION_START app=CloudGuard
+2026-08-23 16:15:01,386 INFO APPLICATION_START app=CloudGuard
+2026-08-23 16:15:01,386 INFO APPLICATION_START app=CloudGuard
+2026-08-23 16:15:01,398 INFO APPLICATION_START app=CloudGuard
+2026-08-23 16:15:01,398 INFO APPLICATION_START app=CloudGuard
+2026-08-23 16:15:01,492 WARNING  * Debugger is active!
+2026-08-23 16:15:01,505 INFO  * Debugger PIN: 479-018-972
+2026-08-23 16:15:01,521 INFO APPLICATION_START app=CloudGuard
+2026-08-23 16:15:01,521 INFO APPLICATION_START app=CloudGuard
+2026-08-23 16:15:01,533 WARNING  * Debugger is active!
+2026-08-23 16:15:01,545 INFO  * Debugger PIN: 479-018-972
+2026-08-23 16:15:01,581 INFO APPLICATION_START app=CloudGuard
+2026-08-23 16:15:01,581 INFO APPLICATION_START app=CloudGuard
+2026-08-23 16:15:01,706 WARNING  * Debugger is active!
+2026-08-23 16:15:01,718 INFO  * Debugger PIN: 479-018-972
+2026-08-23 16:15:01,776 WARNING  * Debugger is active!
+2026-08-23 16:15:01,789 INFO  * Debugger PIN: 479-018-972
+2026-08-23 16:15:01,858 WARNING  * Debugger is active!
+2026-08-23 16:15:01,869 INFO  * Debugger PIN: 479-018-972
+2026-08-23 16:15:06,810 INFO  * Detected change in 'C:\\Users\\athar\\OneDrive\\Documents\\CloudGuard\\backend\\app\\routes\\api.py', reloading
+2026-08-23 16:15:06,846 INFO  * Detected change in 'C:\\Users\\athar\\OneDrive\\Documents\\CloudGuard\\backend\\app\\routes\\api.py', reloading
+2026-08-23 16:15:07,100 INFO  * Detected change in 'C:\\Users\\athar\\OneDrive\\Documents\\CloudGuard\\backend\\app\\routes\\api.py', reloading
+2026-08-23 16:15:07,171 INFO  * Detected change in 'C:\\Users\\athar\\OneDrive\\Documents\\CloudGuard\\backend\\app\\routes\\api.py', reloading
+2026-08-23 16:15:07,228 INFO  * Detected change in 'C:\\Users\\athar\\OneDrive\\Documents\\CloudGuard\\backend\\app\\routes\\api.py', reloading
+2026-08-23 16:15:12,748 INFO APPLICATION_START app=CloudGuard
+2026-08-23 16:15:12,748 INFO APPLICATION_START app=CloudGuard
+2026-08-23 16:15:12,871 INFO APPLICATION_START app=CloudGuard
+2026-08-23 16:15:12,871 INFO APPLICATION_START app=CloudGuard
+2026-08-23 16:15:13,012 INFO APPLICATION_START app=CloudGuard
+2026-08-23 16:15:13,012 INFO APPLICATION_START app=CloudGuard
+2026-08-23 16:15:13,038 INFO APPLICATION_START app=CloudGuard
+2026-08-23 16:15:13,038 INFO APPLICATION_START app=CloudGuard
+2026-08-23 16:15:13,156 INFO APPLICATION_START app=CloudGuard
+2026-08-23 16:15:13,156 INFO APPLICATION_START app=CloudGuard
+2026-08-23 16:15:13,197 WARNING  * Debugger is active!
+2026-08-23 16:15:13,212 WARNING  * Debugger is active!
+2026-08-23 16:15:13,212 INFO  * Debugger PIN: 479-018-972
+2026-08-23 16:15:13,227 INFO  * Debugger PIN: 479-018-972
+2026-08-23 16:15:13,336 WARNING  * Debugger is active!
+2026-08-23 16:15:13,349 WARNING  * Debugger is active!
+2026-08-23 16:15:13,349 INFO  * Debugger PIN: 479-018-972
+2026-08-23 16:15:13,363 INFO  * Debugger PIN: 479-018-972
+2026-08-23 16:15:13,434 WARNING  * Debugger is active!
+2026-08-23 16:15:13,449 INFO  * Debugger PIN: 479-018-972
+2026-08-23 16:15:36,354 INFO APPLICATION_START app=CloudGuard
+2026-08-23 16:15:36,354 INFO APPLICATION_START app=CloudGuard
+2026-08-23 16:15:37,236 INFO [31m[1mWARNING: This is a development server. Do not use it in a production deployment. Use a production WSGI server instead.[0m
+ * Running on http://127.0.0.1:5000
+2026-08-23 16:15:37,236 INFO [33mPress CTRL+C to quit[0m
+2026-08-23 16:15:37,240 INFO  * Restarting with stat
+2026-08-23 16:15:39,952 INFO APPLICATION_START app=CloudGuard
+2026-08-23 16:15:39,952 INFO APPLICATION_START app=CloudGuard
+2026-08-23 16:15:40,198 WARNING  * Debugger is active!
+2026-08-23 16:15:40,209 INFO  * Debugger PIN: 754-710-359
+2026-08-23 16:16:25,337 INFO API_REQUEST method=GET path=/health
+2026-08-23 16:16:25,337 INFO API_REQUEST method=GET path=/health
+2026-08-23 16:16:25,338 INFO HEALTH_CHECK status=ok
+2026-08-23 16:16:25,338 INFO HEALTH_CHECK status=ok
+2026-08-23 16:16:25,340 INFO 127.0.0.1 - - [23/Aug/2026 16:16:25] "GET /health HTTP/1.1" 200 -
+2026-08-23 16:16:45,920 INFO API_REQUEST method=GET path=/health
+2026-08-23 16:16:45,920 INFO API_REQUEST method=GET path=/health
+2026-08-23 16:16:45,920 INFO HEALTH_CHECK status=ok
+2026-08-23 16:16:45,920 INFO HEALTH_CHECK status=ok
+2026-08-23 16:16:45,921 INFO 127.0.0.1 - - [23/Aug/2026 16:16:45] "GET /health HTTP/1.1" 200 -
+2026-08-23 16:16:45,927 INFO API_REQUEST method=GET path=/ready
+2026-08-23 16:16:45,927 INFO API_REQUEST method=GET path=/ready
+2026-08-23 16:16:45,929 INFO READY_CHECK status=ready
+2026-08-23 16:16:45,929 INFO READY_CHECK status=ready
+2026-08-23 16:16:45,929 INFO 127.0.0.1 - - [23/Aug/2026 16:16:45] "GET /ready HTTP/1.1" 200 -
+2026-08-23 16:17:31,149 INFO API_REQUEST method=GET path=/health
+2026-08-23 16:17:31,149 INFO API_REQUEST method=GET path=/health
+2026-08-23 16:17:31,150 INFO HEALTH_CHECK status=ok
+2026-08-23 16:17:31,150 INFO HEALTH_CHECK status=ok
+2026-08-23 16:17:31,150 INFO 127.0.0.1 - - [23/Aug/2026 16:17:31] "GET /health HTTP/1.1" 200 -
+2026-08-23 16:17:47,656 INFO APPLICATION_START app=CloudGuard
+2026-08-23 16:17:47,656 INFO APPLICATION_START app=CloudGuard
+2026-08-23 16:17:47,901 INFO TEST_LOG
+2026-08-23 16:17:47,901 INFO TEST_LOG
+2026-08-23 16:18:04,818 INFO APPLICATION_START app=CloudGuard
+2026-08-23 16:18:04,818 INFO APPLICATION_START app=CloudGuard
+2026-08-23 16:18:05,023 INFO TEST_LOG
+2026-08-23 16:18:05,023 INFO TEST_LOG
+2026-08-23 16:18:14,153 INFO  * Detected change in 'C:\\Users\\athar\\OneDrive\\Documents\\CloudGuard\\backend\\app\\__init__.py', reloading
+2026-08-23 16:18:14,157 INFO  * Detected change in 'C:\\Users\\athar\\OneDrive\\Documents\\CloudGuard\\backend\\app\\__init__.py', reloading
+2026-08-23 16:18:14,423 INFO  * Detected change in 'C:\\Users\\athar\\OneDrive\\Documents\\CloudGuard\\backend\\app\\__init__.py', reloading
+2026-08-23 16:18:14,702 INFO  * Detected change in 'C:\\Users\\athar\\OneDrive\\Documents\\CloudGuard\\backend\\app\\__init__.py', reloading
+2026-08-23 16:18:14,834 INFO  * Detected change in 'C:\\Users\\athar\\OneDrive\\Documents\\CloudGuard\\backend\\app\\__init__.py', reloading
+2026-08-23 16:18:14,954 INFO  * Detected change in 'C:\\Users\\athar\\OneDrive\\Documents\\CloudGuard\\backend\\app\\__init__.py', reloading
+2026-08-23 16:18:15,390 INFO  * Restarting with stat
