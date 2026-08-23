@@ -160,7 +160,7 @@ class DynamoDBScanner(BaseSecurityScanner):
 
     def discover_resources(self, session, region: str):
         client = session.client("dynamodb", region_name=region)
-        return [DiscoveredResource("DynamoDB", region, table["TableName"], "AWS::DynamoDB::Table", None) for table in client.list_tables().get("TableNames", [])]
+        return [DiscoveredResource("DynamoDB", region, table_name, "AWS::DynamoDB::Table", None) for table_name in client.list_tables().get("TableNames", [])]
 
     def scan_resource(self, session, resource: DiscoveredResource, scan, connection):
         client = session.client("dynamodb", region_name=resource.region)
@@ -368,7 +368,10 @@ class ECSScanner(BaseSecurityScanner):
 
     def discover_resources(self, session, region: str):
         client = session.client("ecs", region_name=region)
-        return [DiscoveredResource("ECS", region, cluster["clusterArn"], "AWS::ECS::Cluster", cluster.get("clusterArn")) for cluster in client.describe_clusters(clusters=list(cluster["clusterArn"] for cluster in client.list_clusters().get("clusterArns", []))).get("clusters", [])]
+        cluster_arns = client.list_clusters().get("clusterArns", [])
+        if not cluster_arns:
+            return []
+        return [DiscoveredResource("ECS", region, cluster["clusterArn"], "AWS::ECS::Cluster", cluster.get("clusterArn")) for cluster in client.describe_clusters(clusters=cluster_arns).get("clusters", [])]
 
     def scan_resource(self, session, resource: DiscoveredResource, scan, connection):
         client = session.client("ecs", region_name=resource.region)
@@ -386,7 +389,7 @@ class EKSScanner(BaseSecurityScanner):
 
     def discover_resources(self, session, region: str):
         client = session.client("eks", region_name=region)
-        return [DiscoveredResource("EKS", region, cluster["name"], "AWS::EKS::Cluster", cluster.get("arn")) for cluster in client.list_clusters().get("clusters", [])]
+        return [DiscoveredResource("EKS", region, cluster_name, "AWS::EKS::Cluster", None) for cluster_name in client.list_clusters().get("clusters", [])]
 
     def scan_resource(self, session, resource: DiscoveredResource, scan, connection):
         client = session.client("eks", region_name=resource.region)
@@ -572,7 +575,7 @@ class KinesisScanner(BaseSecurityScanner):
 
     def discover_resources(self, session, region: str):
         client = session.client("kinesis", region_name=region)
-        return [DiscoveredResource("Kinesis", region, stream["StreamName"], "AWS::Kinesis::Stream", stream.get("StreamARN")) for stream in client.list_streams().get("StreamNames", [])]
+        return [DiscoveredResource("Kinesis", region, stream_name, "AWS::Kinesis::Stream", None) for stream_name in client.list_streams().get("StreamNames", [])]
 
     def scan_resource(self, session, resource: DiscoveredResource, scan, connection):
         client = session.client("kinesis", region_name=resource.region)
