@@ -19,6 +19,9 @@ class User(db.Model):
     organization_id = db.Column(db.String(36), db.ForeignKey("organization.id"), nullable=False, index=True)
     email = db.Column(db.String(255), unique=True, nullable=False, index=True)
     password_hash = db.Column(db.String(255), nullable=False)
+    display_name = db.Column(db.String(160), nullable=True)
+    role = db.Column(db.String(32), nullable=False, default="MEMBER")
+    is_admin = db.Column(db.Boolean, nullable=False, default=False)
     created_at = db.Column(db.DateTime(timezone=True), default=utcnow, nullable=False)
 
 
@@ -31,6 +34,8 @@ class AWSConnection(db.Model):
     role_arn = db.Column(db.String(512), nullable=False)
     region = db.Column(db.String(32), nullable=False)
     external_id = db.Column(db.String(128), nullable=False)
+    selected_regions = db.Column(db.JSON, nullable=False, default=list)
+    selected_services = db.Column(db.JSON, nullable=False, default=list)
     status = db.Column(db.String(32), nullable=False, default="AWAITING_DEPLOYMENT")
     last_error = db.Column(db.Text)
     last_verified_at = db.Column(db.DateTime(timezone=True))

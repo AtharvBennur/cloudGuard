@@ -6,7 +6,7 @@ from ..models import Finding
 from .aws.base import normalize_region
 from .aws.registry import SCANNER_REGISTRY
 
-SEVERITY_DEDUCTIONS = {"CRITICAL": 15, "HIGH": 10, "MEDIUM": 5, "LOW": 2}
+SEVERITY_DEDUCTIONS = {"CRITICAL": 5, "HIGH": 3, "MEDIUM": 2, "LOW": 1}
 SKIPPABLE_SCAN_ERROR_CODES = {
     "AccessDenied",
     "AccessDeniedException",
@@ -116,7 +116,12 @@ def run_scan(scan, connection, external_id, update):
         logger.info("RUN_SCAN reusing provided session")
     
     results = []
-    scanners = list(SCANNER_REGISTRY.values())
+    selected_services = set(getattr(connection, "selected_services", []) or [])
+    scanners = [
+        scanner_cls
+        for scanner_cls in SCANNER_REGISTRY.values()
+        if not selected_services or scanner_cls.service_name in selected_services
+    ]
     total = len(scanners) or 1
     
     for index, scanner_cls in enumerate(scanners, start=1):

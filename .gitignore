@@ -1,0 +1,11 @@
+.vercel
+.vercel
+*.pyc
+__pycache__/
+.env
+.env.*
+backend/instance/*.db
+backend/logs/
+logs/
+frontend/dist/
+frontend/node_modules/

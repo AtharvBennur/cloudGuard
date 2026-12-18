@@ -1,4 +1,5 @@
 import logging
+import os
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
@@ -16,7 +17,10 @@ def create_app(config_class=Config):
     app = Flask(__name__)
     app.config.from_object(config_class)
 
-    log_dir = Path(__file__).resolve().parents[2] / "logs"
+    if os.getenv("VERCEL"):
+        log_dir = Path("/tmp/cloudguard")
+    else:
+        log_dir = Path(__file__).resolve().parents[2] / "logs"
     log_dir.mkdir(exist_ok=True, parents=True)
     file_handler = RotatingFileHandler(log_dir / "cloudguard.log", maxBytes=2_000_000, backupCount=3)
     file_handler.setLevel(logging.INFO)
@@ -83,9 +87,15 @@ def create_app(config_class=Config):
             db.session.execute(db.text("SELECT 1"));
             app.logger.info("READY_CHECK status=ready")
             return jsonify({"status": "ready"})
-        except Exception:
+        except Exception as exc:
             app.logger.exception("READY_CHECK status=not_ready")
-            return jsonify({"status": "not_ready"}), 503
+            database_url = app.config.get("SQLALCHEMY_DATABASE_URI", "")
+            if database_url.startswith("postgresql"):
+                host = database_url.split("@", 1)[1].split("/", 1)[0] if "@" in database_url else "configured-host"
+            else:
+                host = "sqlite"
+            detail = " ".join(str(exc).split())[:300]
+            return jsonify({"status": "not_ready", "database": host, "error": type(exc).__name__, "detail": detail}), 503
 
     @app.errorhandler(Exception)
     def handle_exception(e):

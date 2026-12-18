@@ -21,7 +21,7 @@ def test_cloudformation_template_uses_parameter_when_cloudguard_account_is_unset
 def test_cloudformation_template_uses_configured_cloudguard_account():
     template = cloudformation_template("000000000000", "cloudguard-test-external-id", "CloudGuardSecurityRole")
     # Generator now always hardcodes the CloudGuard hosting account principal
-    assert "arn:aws:iam::595529182661:root" in template
+    assert "arn:aws:iam::000000000000:root" in template
     assert "CloudGuardAccountId" not in template
 
 

@@ -2,6 +2,13 @@
 
 CloudGuard is an AWS security posture management application that discovers common cloud security risks through read-only, cross-account access. It provides a React operations dashboard backed by a Flask REST API, JWT authentication, PostgreSQL-compatible persistence, AWS STS role verification, and a background scan worker.
 
+## Live deployment
+
+- **Application:** https://cloudguard-web-ochre.vercel.app
+- **API:** https://cloudguard-api.vercel.app
+- **API health:** https://cloudguard-api.vercel.app/health
+- **API readiness:** https://cloudguard-api.vercel.app/ready
+
 The central security model is deliberately credentialless from the customer's perspective: CloudGuard never asks for or stores a customer's AWS access key. The backend uses its own AWS identity to call STS and assumes a least-privilege `CloudGuardSecurityRole` deployed in the customer account with a unique external ID.
 
 ## What the application does
@@ -63,10 +70,10 @@ The score starts at 100 and applies these deductions:
 
 | Severity | Deduction |
 | --- | ---: |
-| Critical | 15 |
-| High | 10 |
-| Medium | 5 |
-| Low | 2 |
+| Critical | 8 |
+| High | 5 |
+| Medium | 3 |
+| Low | 1 |
 
 The score never goes below 0. The Assets view presents unique resources derived from scan findings and shows the number of open findings associated with each resource.
 
